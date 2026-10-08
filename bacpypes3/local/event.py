@@ -744,8 +744,7 @@ class EventAlgorithm(Algorithm, DebugContents):
                     recipient.device[1]
                 )
                 if not device_info:
-                    if _debug:
-                        EventAlgorithm._debug("    - no device info")
+                    _log.warning("no device info for recipient %r", recipient.device)
                     continue
                 pdu_destination = device_info.address
             elif recipient.address:

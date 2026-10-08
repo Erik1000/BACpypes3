@@ -168,6 +168,18 @@ class DeviceInfoCache(DebugContents):
 
         return device_info
 
+    async def get_device_info_all(self) -> List[DeviceInfo]:
+        """Return current records, once per instance, without refreshing expiry.
+
+        The list is new, but its records belong to the cache and must not be
+        modified.  Backends that do not populate instance_cache must override
+        this method to enumerate their own storage asynchronously.
+        """
+        if _debug:
+            DeviceInfoCache._debug("get_device_info_all")
+
+        return list(self.instance_cache.values())
+
     async def set_device_info(self, apdu: IAmRequest):
         """
         Create/update a device information record based on the contents of an

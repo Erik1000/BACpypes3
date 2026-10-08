@@ -2,11 +2,17 @@
 This sample application provides a customized DeviceInfoCache implementation
 that uses redis.  The "key" is the string form of the device instance number
 or address with a prefix.
+
+Device_Address_Binding uses get_device_info_all() without extending key expiry.
+SCAN is weakly consistent during concurrent updates.  Python callers should use
+await app.device_object.read_property("deviceAddressBinding") so Redis operations
+run on the application's event loop, not the direct-attribute thread bridge.
 """
 
 import asyncio
+import os
 
-from typing import Callable, Optional, Union
+from typing import Callable, List, Optional, Union, cast
 
 from bacpypes3.debugging import ModuleLogger, bacpypes_debugging
 from bacpypes3.argparse import SimpleArgumentParser
@@ -136,6 +142,35 @@ class CustomDeviceInfoCache(DeviceInfoCache):
             CustomDeviceInfoCache._debug("    - device_info: %r", device_info)
 
         return device_info
+
+    async def get_device_info_all(self) -> List[DeviceInfo]:
+        """Enumerate live instance keys without refreshing their expiry."""
+        if _debug:
+            CustomDeviceInfoCache._debug("get_device_info_all")
+
+        device_infos = {}
+        seen_keys = set()
+        cursor = 0
+        while True:
+            cursor, keys = await redis.scan(
+                cursor=cursor, match="bacnet:dev:instance:*", count=100
+            )
+            pending_keys = []
+            for key in keys:
+                if key not in seen_keys:
+                    seen_keys.add(key)
+                    pending_keys.append(key)
+            for offset in range(0, len(pending_keys), 100):
+                blobs = await redis.mget(pending_keys[offset : offset + 100])
+                for blob in blobs:
+                    if blob is None:
+                        continue
+                    device_info = CustomDeviceInfo.decode(cast(bytes, blob))
+                    device_infos[device_info.device_instance] = device_info
+            if cursor == 0:
+                break
+
+        return list(device_infos.values())
 
     async def set_device_info(self, apdu: IAmRequest):
         """

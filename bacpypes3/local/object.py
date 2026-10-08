@@ -582,10 +582,14 @@ class Object(_Object):
         # use the same super() attribute retrieval pattern as __setattr__
         getattr_fn = partial(super().__getattribute__, resolved_attr)
         current_value = getattr_fn()
+        if inspect.isawaitable(current_value):
+            current_value = await current_value
 
         await super().write_property(attr, value, index, priority)
 
         new_value = getattr_fn()
+        if inspect.isawaitable(new_value):
+            new_value = await new_value
 
         # Trigger monitors if it's an indexed write (containers may have the same ref)
         # or if the value has changed.

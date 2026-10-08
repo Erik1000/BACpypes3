@@ -7,9 +7,11 @@ from __future__ import annotations
 from typing import Any, Callable, List
 
 from ..debugging import bacpypes_debugging, ModuleLogger
+from ..pdu import Address
 from ..primitivedata import Date, Time, ObjectIdentifier, ObjectType
 from ..basetypes import (
     AddressBinding,
+    DeviceAddress,
     DeviceStatus,
     Segmentation,
     ServicesSupported,
@@ -39,8 +41,8 @@ ListOfAddressBinding = ListOf(AddressBinding)
 @bacpypes_debugging
 class DeviceObject(Object, _DeviceObject):
     """
-    A local device object has a dynamically generated localDate, localTime, and
-    objectList property.
+    A local device object has dynamically generated localDate, localTime,
+    objectList, and deviceAddressBinding properties.
     """
 
     _debug: Callable[..., None]
@@ -144,12 +146,42 @@ class DeviceObject(Object, _DeviceObject):
             )
 
     @property
-    def deviceAddressBinding(self) -> ListOfAddressBinding:
-        """Return the device address binding list."""
+    async def deviceAddressBinding(self) -> ListOfAddressBinding:
+        """Return current cached device bindings without initiating discovery.
+
+        Use await device.read_property("deviceAddressBinding") for async cache
+        backends whose connections are bound to the application's event loop.
+        Direct attribute access runs async getters on a separate event loop.
+        """
         if _debug:
             DeviceObject._debug("DeviceObject.deviceAddressBinding(getter)")
 
-        return ListOfAddressBinding()
+        if not self._app:
+            return ListOfAddressBinding()
+
+        device_infos = await self._app.device_info_cache.get_device_info_all()
+        bindings = []
+        for device_info in sorted(device_infos, key=lambda info: info.device_instance):
+            address = device_info.device_address
+            if not isinstance(address, Address) or not (
+                address.is_localstation or address.is_remotestation
+            ):
+                _log.warning(
+                    "invalid binding address for device %r: %r",
+                    device_info.device_instance,
+                    address,
+                )
+                continue
+            bindings.append(
+                AddressBinding(
+                    deviceObjectIdentifier=ObjectIdentifier(
+                        ("device", device_info.device_instance)
+                    ),
+                    deviceAddress=DeviceAddress(address),
+                )
+            )
+
+        return ListOfAddressBinding(bindings)
 
     @deviceAddressBinding.setter
     def deviceAddressBinding(self, value: Any) -> None:
